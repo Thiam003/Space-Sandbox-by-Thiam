@@ -1,0 +1,5 @@
+{
+  "name": "Space Sandbox",
+  "description": "A high-precision 2D astronomical simulator using Newtonian physics, featuring the Solar System, exoplanets like WASP-12b and J1407b, and vast scales ranging from moons to the Oort Cloud.",
+  "requestFramePermissions": []
+}
