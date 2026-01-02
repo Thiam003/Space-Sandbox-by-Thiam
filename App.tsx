@@ -3,7 +3,7 @@ import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { CameraState, CelestialObject, ObjectType, SimSettings, Vector2 } from './types';
 import { INITIAL_BODIES, G } from './constants';
 import { Sidebar } from './components/Sidebar';
-import { Plus, Minus, Play, Pause, RefreshCcw, Menu, X, Target, Rocket, Settings as SettingsIcon, Map, Zap, Bomb, Scissors, RotateCcw } from 'lucide-react';
+import { Plus, Minus, Play, Pause, RefreshCcw, Menu, X, Rocket, Map, Zap, Bomb, Scissors, RotateCcw } from 'lucide-react';
 
 const App: React.FC = () => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -23,8 +23,7 @@ const App: React.FC = () => {
 
   const cameraRef = useRef<CameraState>({ x: 0, y: 0, zoom: 150 });
   const objectsRef = useRef<CelestialObject[]>([]);
-  const [uiObjects, setUiObjects] = useState<CelestialObject[]>([]);
-  const requestRef = useRef<number>();
+  const requestRef = useRef<number | undefined>(undefined);
   
   const stateRef = useRef({ settings, isPaused, followingId, isStarted, isZoneMap });
   useEffect(() => { 
@@ -34,98 +33,70 @@ const App: React.FC = () => {
   // INITIALIZATION
   useEffect(() => {
     const bodies = [...INITIAL_BODIES] as CelestialObject[];
-    const getAbsoluteVelocity = (bodyId: string): Vector2 => {
-      const body = bodies.find(b => b.id === bodyId);
-      if (!body || !body.parentId) return body?.vel || { x: 0, y: 0 };
+    const getAbsoluteVelocity = (body: Partial<CelestialObject>): Vector2 => {
+      if (!body.parentId) return body.vel || { x: 0, y: 0 };
       const parent = bodies.find(b => b.id === body.parentId);
       if (!parent) return { x: 0, y: 0 };
-      const parentVel = getAbsoluteVelocity(parent.id);
-      const dx = (body.pos.x) - (parent.pos.x);
-      const dy = (body.pos.y) - (parent.pos.y);
-      const dist = Math.sqrt(dx * dx + dy * dy);
-      if (dist === 0) return parentVel;
-      const speed = Math.sqrt((G * (parent.mass || 1)) / dist);
-      return { x: parentVel.x - speed * (dy / dist), y: parentVel.y + speed * (dx / dist) };
-    };
-    objectsRef.current = bodies.map(body => ({ ...body, vel: getAbsoluteVelocity(body.id!), orbitTrail: [] })) as CelestialObject[];
-    setUiObjects(objectsRef.current);
-  }, []);
-
-  // DESTRUCTION ACTIONS
-  const triggerSupernova = (id: string) => {
-    const star = objectsRef.current.find(o => o.id === id);
-    if (star) {
-      star.isSupernova = true;
-      star.explosionTime = 0;
-    }
-  };
-
-  const explodeObject = (id: string) => {
-    const obj = objectsRef.current.find(o => o.id === id);
-    if (!obj) return;
-    
-    if (obj.type !== ObjectType.STAR) {
-      const numFragments = 12;
-      for (let i = 0; i < numFragments; i++) {
-        const angle = Math.random() * Math.PI * 2;
-        const speed = 0.008 + Math.random() * 0.025;
-        objectsRef.current.push({
-          id: `${obj.id}-frag-${Date.now()}-${i}`,
-          name: `Frag. ${obj.name}`,
-          type: ObjectType.BELT_PARTICLE,
-          pos: { ...obj.pos },
-          vel: { x: obj.vel.x + Math.cos(angle) * speed, y: obj.vel.y + Math.sin(angle) * speed },
-          mass: obj.mass / numFragments,
-          radius: obj.radius * 0.3,
-          color: obj.color,
-          orbitTrail: []
-        });
+      
+      // If it's a probe with predefined velocity, use it as relative to parent
+      if (body.type === ObjectType.PROBE && body.vel) {
+          const pVel = getAbsoluteVelocity(parent);
+          return { x: pVel.x + body.vel.x, y: pVel.y + body.vel.y };
       }
-    }
-    
-    obj.isDestroyed = true;
-    if (followingId === id) setFollowingId(null);
-    setSelectedObjectId(null);
-  };
 
-  const crackObject = (id: string) => {
-    const obj = objectsRef.current.find(o => o.id === id);
-    if (obj) obj.isCracked = !obj.isCracked;
-  };
+      const pVel = getAbsoluteVelocity(parent);
+      const dx = (body.pos?.x || 0) - (parent.pos?.x || 0);
+      const dy = (body.pos?.y || 0) - (parent.pos?.y || 0);
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      if (dist === 0) return pVel;
+      const speed = Math.sqrt((G * (parent.mass || 1)) / dist);
+      return { x: pVel.x - speed * (dy / dist), y: pVel.y + speed * (dx / dist) };
+    };
+
+    objectsRef.current = bodies.map(body => ({ 
+        ...body, 
+        vel: getAbsoluteVelocity(body), 
+        orbitTrail: [],
+        lifeProgress: body.lifeProgress || 0
+    })) as CelestialObject[];
+  }, []);
 
   // PHYSICS CORE
   const stepPhysics = (dt: number) => {
     if (stateRef.current.isZoneMap) return;
     const objs = objectsRef.current;
     
+    // Supernova logic
     for (let i = objs.length - 1; i >= 0; i--) {
       const obj = objs[i];
       if (obj.isSupernova) {
         obj.explosionTime = (obj.explosionTime || 0) + dt * 0.05; 
-        
         const currentExplosionRadiusAU = obj.radius + (5000 - obj.radius) * (obj.explosionTime || 0);
-
         objs.forEach(other => {
           if (other === obj || other.isDestroyed) return;
           const dx = other.pos.x - obj.pos.x;
           const dy = other.pos.y - obj.pos.y;
           const dist = Math.sqrt(dx * dx + dy * dy);
-          
           if (dist < currentExplosionRadiusAU && dist > currentExplosionRadiusAU - 10) {
             const force = (1 / (dist + 0.5)) * 0.4;
             other.vel.x += (dx / dist) * force;
             other.vel.y += (dy / dist) * force;
           }
         });
-
         if (obj.explosionTime >= 1) {
-          obj.isDestroyed = true;
-          if (followingId === obj.id) setFollowingId(null);
-          setSelectedObjectId(null);
+          if (obj.mass >= 1.5) {
+            obj.name = `Agujero Negro (${obj.name})`;
+            obj.color = '#000000'; obj.radius = 0.00005; obj.isBlackHole = true; obj.mass *= 2.0; obj.isStatic = false;
+          } else {
+            obj.name = `Enana Blanca (${obj.name})`;
+            obj.color = '#E0F7FA'; obj.radius = 0.0001; obj.isWhiteDwarf = true; obj.mass *= 0.6;
+          }
+          obj.isSupernova = false; obj.explosionTime = 0; obj.orbitTrail = [];
         }
       }
     }
 
+    // Gravity & Movement
     const activeObjs = objs.filter(o => !o.isDestroyed);
     const accels = activeObjs.map(() => ({ x: 0, y: 0 }));
     
@@ -156,9 +127,31 @@ const App: React.FC = () => {
         obj.pos.x += obj.vel.x * dt;
         obj.pos.y += obj.vel.y * dt;
       }
+
+      // HABITABILITY LOGIC
+      if (obj.type === ObjectType.PLANET || obj.type === ObjectType.EXOPLANET) {
+          const parent = objs.find(o => o.id === obj.parentId);
+          if (parent && parent.type === ObjectType.STAR) {
+              const dx = obj.pos.x - parent.pos.x;
+              const dy = obj.pos.y - parent.pos.y;
+              const dist = Math.sqrt(dx * dx + dy * dy);
+              // Simple HZ formula: dist ~ sqrt(Mass)
+              const hzCenter = Math.sqrt(parent.mass);
+              const minHz = hzCenter * 0.7;
+              const maxHz = hzCenter * 1.5;
+              
+              if (dist >= minHz && dist <= maxHz) {
+                  obj.isHabitable = true;
+                  obj.lifeProgress = Math.min(1, (obj.lifeProgress || 0) + dt * 0.005);
+              } else {
+                  obj.isHabitable = false;
+              }
+          }
+      }
+
       if (stateRef.current.settings.showOrbits && !obj.isSupernova) {
         obj.orbitTrail.push({ ...obj.pos });
-        if (obj.orbitTrail.length > 400) obj.orbitTrail.shift();
+        if (obj.orbitTrail.length > (obj.type === ObjectType.SATELLITE ? 100 : 400)) obj.orbitTrail.shift();
       } else if (!stateRef.current.settings.showOrbits) {
         obj.orbitTrail = [];
       }
@@ -188,31 +181,40 @@ const App: React.FC = () => {
 
     const worldToScreen = (pos: Vector2) => ({ x: width / 2 + (pos.x - camX) * zoom, y: height / 2 + (pos.y - camY) * zoom });
 
+    // Zone Map overlays
     if (stateRef.current.isZoneMap) {
       objectsRef.current.forEach(obj => {
         if (obj.type === ObjectType.STAR) {
           const screenPos = worldToScreen(obj.pos);
           const m = Math.sqrt(obj.mass || 1) * zoom;
-          ctx.beginPath(); ctx.fillStyle = 'rgba(239, 68, 68, 0.12)'; ctx.arc(screenPos.x, screenPos.y, 0.4*m, 0, 7); ctx.fill();
-          ctx.beginPath(); ctx.strokeStyle = 'rgba(34, 197, 94, 0.15)'; ctx.lineWidth = 0.9*m; ctx.arc(screenPos.x, screenPos.y, 1.15*m, 0, 7); ctx.stroke();
-          ctx.beginPath(); ctx.strokeStyle = 'rgba(14, 165, 233, 0.08)'; ctx.lineWidth = 3.4*m; ctx.arc(screenPos.x, screenPos.y, 3.3*m, 0, 7); ctx.stroke();
+          // Habitable Zone Visual
+          const hzRadius = Math.sqrt(obj.mass) * zoom;
+          ctx.beginPath();
+          ctx.strokeStyle = 'rgba(74, 222, 128, 0.1)';
+          ctx.lineWidth = hzRadius * 0.8;
+          ctx.arc(screenPos.x, screenPos.y, hzRadius * 1.1, 0, Math.PI * 2);
+          ctx.stroke();
+
+          ctx.beginPath(); ctx.fillStyle = obj.isBlackHole ? 'rgba(168, 85, 247, 0.2)' : 'rgba(239, 68, 68, 0.12)'; ctx.arc(screenPos.x, screenPos.y, 0.4*m, 0, 7); ctx.fill();
         }
       });
     }
 
     objectsRef.current.forEach(obj => {
-      if (stateRef.current.isZoneMap && obj.type === ObjectType.MOON) return;
       const screenPos = worldToScreen(obj.pos);
       if (screenPos.x < -width || screenPos.x > width * 2 || screenPos.y < -height || screenPos.y > height * 2) return;
 
       if (!stateRef.current.isZoneMap && stateRef.current.settings.showOrbits && obj.orbitTrail.length > 1) {
-        ctx.beginPath(); ctx.strokeStyle = obj.color + '33'; ctx.lineWidth = 1;
+        ctx.beginPath(); 
+        ctx.strokeStyle = obj.type === ObjectType.SATELLITE ? 'rgba(0, 229, 255, 0.2)' : obj.color + '33'; 
+        ctx.lineWidth = obj.type === ObjectType.SATELLITE ? 0.5 : 1;
         const s = worldToScreen(obj.orbitTrail[0]); ctx.moveTo(s.x, s.y);
         obj.orbitTrail.slice(1).forEach(p => { const sp = worldToScreen(p); ctx.lineTo(sp.x, sp.y); }); ctx.stroke();
       }
 
       const isStar = obj.type === ObjectType.STAR;
-      const scaleFloor = isStar ? 1.5 : 0.1;
+      const isTech = obj.type === ObjectType.SATELLITE || obj.type === ObjectType.PROBE;
+      const scaleFloor = isStar ? 1.5 : (isTech ? 0.5 : 0.1);
       let visualRadius = Math.max(scaleFloor, obj.radius * zoom);
 
       if (obj.isSupernova && obj.explosionTime !== undefined) {
@@ -220,64 +222,54 @@ const App: React.FC = () => {
         const currentRadiusAU = obj.radius + (5000 - obj.radius) * time;
         const radiusExplosionVisual = currentRadiusAU * zoom;
         const opacity = Math.max(0, 0.6 * (1 - time)); 
-
         const grad = ctx.createRadialGradient(screenPos.x, screenPos.y, visualRadius, screenPos.x, screenPos.y, radiusExplosionVisual);
         grad.addColorStop(0, `rgba(255, 255, 255, ${0.9 * opacity})`);
-        grad.addColorStop(0.1, `rgba(255, 255, 100, ${0.7 * opacity})`);
-        grad.addColorStop(0.3, `rgba(255, 120, 0, ${0.5 * opacity})`);
-        grad.addColorStop(0.6, `rgba(200, 50, 255, ${0.3 * opacity})`);
-        grad.addColorStop(0.9, `rgba(50, 50, 255, ${0.1 * opacity})`);
         grad.addColorStop(1, 'rgba(0, 0, 255, 0)');
-
-        ctx.beginPath();
-        ctx.fillStyle = grad;
-        ctx.arc(screenPos.x, screenPos.y, radiusExplosionVisual, 0, Math.PI * 2);
-        ctx.fill();
-
-        ctx.beginPath();
-        ctx.fillStyle = `rgba(255, 255, 255, ${Math.max(0, 1 - time * 2)})`;
-        ctx.arc(screenPos.x, screenPos.y, visualRadius * (1 - time), 0, Math.PI * 2);
-        ctx.fill();
+        ctx.beginPath(); ctx.fillStyle = grad; ctx.arc(screenPos.x, screenPos.y, radiusExplosionVisual, 0, Math.PI * 2); ctx.fill();
         return;
       }
 
-      ctx.beginPath();
-      ctx.fillStyle = obj.color;
-      
-      if (!stateRef.current.isZoneMap && obj.isDeformed) {
-        const angle = Math.atan2(obj.vel.y, obj.vel.x);
-        ctx.ellipse(screenPos.x, screenPos.y, visualRadius * 1.5, visualRadius * 0.8, angle, 0, Math.PI * 2);
+      if (obj.isBlackHole) {
+        ctx.beginPath(); ctx.fillStyle = 'black'; ctx.arc(screenPos.x, screenPos.y, visualRadius, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = 'white'; ctx.lineWidth = 1; ctx.stroke();
+      } else if (obj.isWhiteDwarf) {
+        ctx.beginPath(); ctx.fillStyle = 'white'; ctx.arc(screenPos.x, screenPos.y, visualRadius, 0, Math.PI * 2); ctx.fill();
       } else {
-        ctx.arc(screenPos.x, screenPos.y, visualRadius, 0, Math.PI * 2);
-      }
-      ctx.fill();
-      
-      if (obj.hasRings) {
-        const ringColor = stateRef.current.isZoneMap ? 'rgba(255,255,255,0.1)' : 'rgba(200,200,200,0.3)';
-        const rRadius = (obj.ringRadius || 0.001) * zoom;
         ctx.beginPath();
-        ctx.strokeStyle = ringColor;
-        ctx.lineWidth = Math.max(0.2, 0.00002 * zoom);
+        ctx.fillStyle = obj.color;
+        if (!stateRef.current.isZoneMap && obj.isDeformed) {
+          const angle = Math.atan2(obj.vel.y, obj.vel.x);
+          ctx.ellipse(screenPos.x, screenPos.y, visualRadius * 1.5, visualRadius * 0.8, angle, 0, Math.PI * 2);
+        } else {
+          ctx.arc(screenPos.x, screenPos.y, visualRadius, 0, Math.PI * 2);
+        }
+        ctx.fill();
+
+        // CIVILIZATION LIGHTS (City dots)
+        if (obj.lifeProgress && obj.lifeProgress > 0.3 && !stateRef.current.isZoneMap) {
+            const numLights = Math.floor(obj.lifeProgress * 15);
+            ctx.fillStyle = '#FFEE58';
+            for(let l=0; l<numLights; l++) {
+                const angle = (l * 137.5) * (Math.PI / 180);
+                const r = Math.random() * visualRadius * 0.8;
+                const lx = screenPos.x + Math.cos(angle) * r;
+                const ly = screenPos.y + Math.sin(angle) * r;
+                ctx.fillRect(lx, ly, 1, 1);
+            }
+        }
+      }
+      
+      if (obj.hasRings && !obj.isBlackHole) {
+        const rRadius = (obj.ringRadius || 0.001) * zoom;
+        ctx.beginPath(); ctx.strokeStyle = 'rgba(200,200,200,0.3)'; ctx.lineWidth = Math.max(0.2, 0.00002 * zoom);
         ctx.ellipse(screenPos.x, screenPos.y, visualRadius + rRadius, (visualRadius + rRadius) * 0.4, 0.4, 0, Math.PI * 2);
         ctx.stroke();
       }
 
-      if (obj.isCracked) {
-        ctx.strokeStyle = 'rgba(0,0,0,0.7)'; ctx.lineWidth = 1;
-        for (let i = 0; i < 6; i++) {
-          ctx.beginPath(); ctx.moveTo(screenPos.x, screenPos.y);
-          ctx.lineTo(screenPos.x + Math.cos(i*1.1)*visualRadius, screenPos.y + Math.sin(i*1.1)*visualRadius);
-          ctx.stroke();
-        }
-      }
-
       if (stateRef.current.settings.showLabels) {
-        // Los nombres SIEMPRE aparecen. El tamaño se achica proporcionalmente al menos zoom.
-        // Cap a 14px máximo para que no crezcan infinitamente al hacer mucho zoom.
         const fontSize = Math.min(14, Math.max(0.5, 12 * (zoom / 150)));
-        ctx.fillStyle = isStar ? 'white' : 'rgba(255,255,255,0.65)';
-        ctx.font = `${isStar ? 'bold' : ''} ${fontSize}px Inter`;
-        // Ajustamos también el offset para que se mantenga cerca sin importar el zoom
+        ctx.fillStyle = obj.isHabitable ? '#4ADE80' : ((isStar || obj.isBlackHole) ? 'white' : 'rgba(255,255,255,0.65)');
+        ctx.font = `${(isStar || obj.isBlackHole || obj.isHabitable) ? 'bold' : ''} ${fontSize}px Inter`;
         const offset = Math.max(2, visualRadius + (4 * Math.min(1, zoom / 150)));
         ctx.fillText(obj.name.toUpperCase(), screenPos.x + offset, screenPos.y + (fontSize/3));
       }
@@ -305,18 +297,9 @@ const App: React.FC = () => {
   };
 
   useEffect(() => {
-    const handleResize = () => {
-      if (canvasRef.current) {
-        canvasRef.current.width = window.innerWidth;
-        canvasRef.current.height = window.innerHeight;
-      }
-    };
-    handleResize();
-    window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
+    const handleResize = () => { if (canvasRef.current) { canvasRef.current.width = window.innerWidth; canvasRef.current.height = window.innerHeight; } };
+    handleResize(); window.addEventListener('resize', handleResize); return () => window.removeEventListener('resize', handleResize);
   }, []);
-
-  const uiBodies = objectsRef.current;
 
   return (
     <div className="relative w-full h-screen bg-black text-white overflow-hidden select-none font-sans">
@@ -364,7 +347,7 @@ const App: React.FC = () => {
             </div>
 
             <div className={`fixed top-0 right-0 h-full w-96 bg-black/95 backdrop-blur-[50px] border-l border-white/10 transition-transform duration-700 ease-[cubic-bezier(0.16,1,0.3,1)] z-40 ${isSidebarOpen ? 'translate-x-0 shadow-[-50px_0_100px_rgba(0,0,0,0.9)]' : 'translate-x-full'}`}>
-                <Sidebar objects={uiBodies} selectedId={selectedObjectId} onSelect={id => { setFollowingId(id); setSelectedObjectId(id); }} settings={settings} setSettings={setSettings} onClose={() => setIsSidebarOpen(false)} />
+                <Sidebar objects={objectsRef.current} selectedId={selectedObjectId} onSelect={id => { setFollowingId(id); setSelectedObjectId(id); }} settings={settings} setSettings={setSettings} onClose={() => setIsSidebarOpen(false)} />
             </div>
 
             {selectedObjectId && (
@@ -383,29 +366,8 @@ const App: React.FC = () => {
                           </div>
                           
                           <div className="space-y-3 mb-10">
-                              <div className="flex justify-between text-[11px] font-bold p-4 bg-white/5 rounded-2xl border border-white/5"><span className="text-white/30 uppercase tracking-widest">Masa Relativa</span><span className="text-blue-200">{selectedObject.mass.toExponential(2)} M☉</span></div>
-                              <div className="flex justify-between text-[11px] font-bold p-4 bg-white/5 rounded-2xl border border-white/5"><span className="text-white/30 uppercase tracking-widest">Distancia Media</span><span className="text-blue-200">{(Math.sqrt(selectedObject.pos.x**2 + selectedObject.pos.y**2)).toFixed(2)} UA</span></div>
-                          </div>
-
-                          <div className="space-y-5">
-                              <h3 className="text-[10px] font-black uppercase tracking-[0.5em] text-white/20 border-b border-white/5 pb-3">Comandos de Acción</h3>
-                              <div className="grid grid-cols-2 gap-4">
-                                  {selectedObject.type === ObjectType.STAR && (
-                                      <button onClick={() => triggerSupernova(selectedObjectId)} className="col-span-2 bg-gradient-to-r from-orange-600 to-red-700 hover:from-orange-500 hover:to-red-600 p-5 rounded-2xl flex items-center justify-center gap-4 text-xs font-black uppercase tracking-[0.2em] transition-all transform active:scale-95 shadow-xl shadow-orange-900/40"><Zap size={20}/> SUPERNOVA!</button>
-                                  )}
-                                  {(selectedObject.type === ObjectType.PLANET || selectedObject.type === ObjectType.EXOPLANET) && (
-                                      <>
-                                          <button onClick={() => crackObject(selectedObjectId)} className="bg-amber-600/10 hover:bg-amber-600/30 border border-amber-600/40 p-4 rounded-2xl flex items-center justify-center gap-3 text-[10px] font-black uppercase transition-all active:scale-95"><RotateCcw size={16} className="text-amber-500"/> {selectedObject.isCracked ? 'Restaurar' : 'Agrietar'}</button>
-                                          <button onClick={() => explodeObject(selectedObjectId)} className="bg-rose-600 hover:bg-rose-500 p-4 rounded-2xl flex items-center justify-center gap-3 text-[10px] font-black uppercase transition-all active:scale-95 shadow-lg shadow-rose-900/30"><Bomb size={16}/> EXPLOTAR</button>
-                                      </>
-                                  )}
-                                  {selectedObject.type === ObjectType.MOON && (
-                                      <button onClick={() => explodeObject(selectedObjectId)} className="col-span-2 bg-rose-600 hover:bg-rose-500 p-5 rounded-2xl flex items-center justify-center gap-4 text-xs font-black uppercase tracking-[0.2em] transition-all shadow-xl shadow-rose-900/40"><Scissors size={20}/> ROMPER LUNA</button>
-                                  )}
-                                  {selectedObject.type === ObjectType.BELT_PARTICLE && (
-                                      <button onClick={() => explodeObject(selectedObjectId)} className="col-span-2 bg-rose-600/10 hover:bg-rose-600/30 border border-rose-500/20 p-5 rounded-2xl flex items-center justify-center gap-4 text-xs font-black uppercase tracking-[0.2em] transition-all"><Bomb size={20}/> FRAGMENTAR</button>
-                                  )}
-                              </div>
+                              <div className="flex justify-between text-[11px] font-bold p-4 bg-white/5 rounded-2xl border border-white/5"><span className="text-white/30 uppercase tracking-widest">Estado Vital</span><span className={selectedObject.isHabitable ? "text-green-400" : "text-white/40"}>{selectedObject.isHabitable ? "Habitable" : "Hostil"}</span></div>
+                              <div className="flex justify-between text-[11px] font-bold p-4 bg-white/5 rounded-2xl border border-white/5"><span className="text-white/30 uppercase tracking-widest">Civilización</span><span className="text-blue-200">{Math.floor((selectedObject.lifeProgress || 0)*100)}%</span></div>
                           </div>
                       </div>
                   </div>
@@ -414,18 +376,14 @@ const App: React.FC = () => {
             )}
 
             <div className="absolute bottom-10 left-1/2 -translate-x-1/2 flex items-center gap-6 p-5 bg-black/60 backdrop-blur-3xl border border-white/10 rounded-[3rem] shadow-[0_20px_60px_rgba(0,0,0,0.5)] z-30">
-                <div className="flex items-center gap-2">
-                  <button onClick={() => handleZoom(1.35)} className="p-4 hover:bg-white/10 rounded-3xl transition-all active:scale-75 text-white/60 hover:text-white" title="Acercar"><Plus size={24}/></button>
-                  <button onClick={() => handleZoom(0.75)} className="p-4 hover:bg-white/10 rounded-3xl transition-all active:scale-75 text-white/60 hover:text-white" title="Alejar"><Minus size={24}/></button>
-                </div>
+                <button onClick={() => handleZoom(1.35)} className="p-4 hover:bg-white/10 rounded-3xl transition-all active:scale-75 text-white/60 hover:text-white"><Plus size={24}/></button>
+                <button onClick={() => handleZoom(0.75)} className="p-4 hover:bg-white/10 rounded-3xl transition-all active:scale-75 text-white/60 hover:text-white"><Minus size={24}/></button>
                 <div className="w-px h-10 bg-white/10" />
                 <button onClick={() => setIsPaused(!isPaused)} className={`p-6 rounded-[2.2rem] transition-all hover:scale-110 active:scale-90 shadow-2xl ${isPaused ? 'bg-emerald-600 shadow-emerald-900/50' : 'bg-rose-600 shadow-rose-900/50'}`}>
                   {isPaused ? <Play size={28} fill="white" className="ml-1"/> : <Pause size={28} fill="white"/>}
                 </button>
                 <div className="w-px h-10 bg-white/10" />
-                <button onClick={() => { objectsRef.current.forEach(o => o.orbitTrail = []); }} className="p-4 hover:bg-white/10 rounded-3xl transition-all hover:rotate-180 duration-700 text-white/60 hover:text-white" title="Limpiar Órbitas">
-                  <RefreshCcw size={24}/>
-                </button>
+                <button onClick={() => { objectsRef.current.forEach(o => o.orbitTrail = []); }} className="p-4 hover:bg-white/10 rounded-3xl transition-all hover:rotate-180 duration-700 text-white/60 hover:text-white"><RefreshCcw size={24}/></button>
             </div>
         </>
       )}

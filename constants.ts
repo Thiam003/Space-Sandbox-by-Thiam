@@ -1,7 +1,7 @@
 
 import { ObjectType, CelestialObject } from './types';
 
-// Normalized gravitational constant
+// Constante gravitacional normalizada para la escala del simulador
 export const G = 0.0002959; 
 
 export const COLORS = {
@@ -24,127 +24,149 @@ export const COLORS = {
   EXO_BLUE: '#448AFF',
   EXO_GREEN: '#69F0AE',
   EXO_PURPLE: '#E040FB',
-  EXO_HOT: '#FF8A65'
+  EXO_HOT: '#FF8A65',
+  TECH: '#00E5FF',
+  STARLINK: '#AAFFFF'
 };
 
-export const INITIAL_BODIES: Partial<CelestialObject>[] = [
-  // THE SUN
-  {
-    id: 'sun',
-    name: 'Sol',
+// Generador de sistemas procedimentales
+const generateKeplerSystem = (idBase: string, nameBase: string, startX: number, startY: number, count: number): Partial<CelestialObject>[] => {
+  const bodies: Partial<CelestialObject>[] = [];
+  const starId = `star_${idBase}`;
+  bodies.push({
+    id: starId,
+    name: nameBase,
     type: ObjectType.STAR,
-    pos: { x: 0, y: 0 },
-    vel: { x: 0, y: 0 },
-    mass: 1.0,
-    radius: 0.0046,
-    color: COLORS.SUN,
+    pos: { x: startX, y: startY },
+    mass: 0.4 + Math.random() * 1.6,
+    radius: 0.002 + Math.random() * 0.006,
+    color: ['#FFF9C4', '#FFE082', '#FFCC80', '#B3E5FC', '#FFAB91', '#EF9A9A'][Math.floor(Math.random() * 6)],
     isStatic: true
-  },
-  // SOLAR SYSTEM PLANETS
+  });
+
+  for (let i = 0; i < count; i++) {
+    const pId = `p_${idBase}_${i}`;
+    const dist = 0.04 + (i * 0.12) + Math.random() * 0.08;
+    bodies.push({
+      id: pId,
+      name: `${nameBase} ${String.fromCharCode(98 + i)}`,
+      type: ObjectType.EXOPLANET,
+      parentId: starId,
+      pos: { x: startX + dist, y: startY },
+      color: [COLORS.EXO_BLUE, COLORS.EXO_RED, COLORS.EXO_PURPLE, COLORS.EXO_GREEN, COLORS.EXO_HOT, '#90A4AE', '#B0BEC5', '#01579B'][Math.floor(Math.random() * 8)],
+      mass: 8e-7 + Math.random() * 2e-4,
+      radius: 0.000015 + Math.random() * 0.00015
+    });
+  }
+  return bodies;
+};
+
+// Generación de 200 exoplanetas adicionales (+ sus estrellas)
+const EXTRA_MASSIVE_SYSTEMS: Partial<CelestialObject>[] = [];
+for (let j = 0; j < 80; j++) {
+    const angle = (j / 80) * Math.PI * 2 + Math.random() * 0.2;
+    const dist = 80000000 + Math.random() * 150000000 + (j * 1000000);
+    const x = Math.cos(angle) * dist;
+    const y = Math.sin(angle) * dist;
+    const planetCount = 2 + Math.floor(Math.random() * 3); // Entre 2 y 4 planetas por sistema
+    EXTRA_MASSIVE_SYSTEMS.push(...generateKeplerSystem(`massive_${j}`, `HD ${200000 + j}`, x, y, planetCount));
+}
+
+// Generación de flota Starlink (50 satélites en órbita terrestre para efecto visual)
+const STARLINK_FLEET: Partial<CelestialObject>[] = [];
+for (let s = 0; s < 50; s++) {
+  const angle = (s / 50) * Math.PI * 2;
+  const dist = 0.00008 + (Math.random() * 0.00002);
+  STARLINK_FLEET.push({
+    id: `starlink_${s}`,
+    name: `Starlink-${s}`,
+    type: ObjectType.SATELLITE,
+    parentId: 'earth',
+    pos: { x: 1.0 + Math.cos(angle) * dist, y: Math.sin(angle) * dist },
+    color: COLORS.STARLINK,
+    mass: 1e-18,
+    radius: 0.0000001
+  });
+}
+
+export const INITIAL_BODIES: Partial<CelestialObject>[] = [
+  // --- SISTEMA SOLAR ---
+  { id: 'sun', name: 'Sol', type: ObjectType.STAR, pos: { x: 0, y: 0 }, vel: { x: 0, y: 0 }, mass: 1.0, radius: 0.0046, color: COLORS.SUN, isStatic: true },
   { id: 'mercury', name: 'Mercurio', type: ObjectType.PLANET, parentId: 'sun', pos: { x: 0.39, y: 0 }, color: COLORS.MERCURY, mass: 1.66e-7, radius: 0.000016 },
   { id: 'venus', name: 'Venus', type: ObjectType.PLANET, parentId: 'sun', pos: { x: 0.72, y: 0 }, color: COLORS.VENUS, mass: 2.44e-6, radius: 0.000040 },
-  { id: 'earth', name: 'Tierra', type: ObjectType.PLANET, parentId: 'sun', pos: { x: 1.00, y: 0 }, color: COLORS.EARTH, mass: 3.0e-6, radius: 0.000042 },
+  { id: 'earth', name: 'Tierra', type: ObjectType.PLANET, parentId: 'sun', pos: { x: 1.00, y: 0 }, color: COLORS.EARTH, mass: 3.0e-6, radius: 0.000042, lifeProgress: 1.0 },
   { id: 'mars', name: 'Marte', type: ObjectType.PLANET, parentId: 'sun', pos: { x: 1.52, y: 0 }, color: COLORS.MARS, mass: 3.22e-7, radius: 0.000022 },
   { id: 'jupiter', name: 'Júpiter', type: ObjectType.PLANET, parentId: 'sun', pos: { x: 5.20, y: 0 }, color: COLORS.JUPITER, mass: 0.00095, radius: 0.00047 },
   { id: 'saturn', name: 'Saturno', type: ObjectType.PLANET, parentId: 'sun', pos: { x: 9.58, y: 0 }, color: COLORS.SATURN, mass: 0.00028, radius: 0.00040, hasRings: true, ringRadius: 0.001 },
   { id: 'uranus', name: 'Urano', type: ObjectType.PLANET, parentId: 'sun', pos: { x: 19.2, y: 0 }, color: COLORS.URANO, mass: 0.00004, radius: 0.00017 },
   { id: 'neptune', name: 'Neptuno', type: ObjectType.PLANET, parentId: 'sun', pos: { x: 30.1, y: 0 }, color: COLORS.NEPTUNO, mass: 0.00005, radius: 0.00016 },
-  
-  // MOONS
   { id: 'moon', name: 'Luna', type: ObjectType.MOON, parentId: 'earth', pos: { x: 1.0026, y: 0 }, color: COLORS.MOON, mass: 3.7e-8, radius: 0.000011 },
-  { id: 'io', name: 'Io', type: ObjectType.MOON, parentId: 'jupiter', pos: { x: 5.2028, y: 0 }, color: '#FFF59D', mass: 4.5e-8, radius: 0.000012 },
-  { id: 'europa', name: 'Europa', type: ObjectType.MOON, parentId: 'jupiter', pos: { x: 5.2045, y: 0 }, color: '#B0BEC5', mass: 2.4e-8, radius: 0.00001 },
-  { id: 'ganymede', name: 'Ganímedes', type: ObjectType.MOON, parentId: 'jupiter', pos: { x: 5.2071, y: 0 }, color: '#90A4AE', mass: 7.4e-8, radius: 0.000017 },
-  { id: 'titan', name: 'Titán', type: ObjectType.MOON, parentId: 'saturn', pos: { x: 9.5882, y: 0 }, color: '#FFB300', mass: 6.7e-8, radius: 0.000017 },
-
-  // DWARF PLANETS & BELT
-  { id: 'ceres', name: 'Ceres', type: ObjectType.DWARF_PLANET, parentId: 'sun', pos: { x: 2.77, y: 0 }, color: '#D7CCC8', mass: 4.7e-10, radius: 0.000003 },
-  { id: 'pluto', name: 'Plutón', type: ObjectType.DWARF_PLANET, parentId: 'sun', pos: { x: 39.5, y: 0 }, color: COLORS.PLUTO, mass: 6.5e-9, radius: 0.000007 },
-  { id: 'haumea', name: 'Haumea', type: ObjectType.DWARF_PLANET, parentId: 'sun', pos: { x: 43.1, y: 0 }, color: '#E0E0E0', mass: 2e-9, radius: 0.000005 },
-  { id: 'makemake', name: 'Makemake', type: ObjectType.DWARF_PLANET, parentId: 'sun', pos: { x: 45.7, y: 0 }, color: '#FFAB91', mass: 1.5e-9, radius: 0.000005 },
-  { id: 'eris', name: 'Eris', type: ObjectType.DWARF_PLANET, parentId: 'sun', pos: { x: 67.7, y: 0 }, color: '#ECEFF1', mass: 8.3e-9, radius: 0.000007 },
-  { id: 'sedna', name: 'Sedna', type: ObjectType.DWARF_PLANET, parentId: 'sun', pos: { x: 76, y: 20 }, color: '#BF360C', mass: 1.0e-9, radius: 0.000006 }, 
-
-  // --- NEARBY STARS ---
-  { id: 'alpha_a', name: 'Alpha Centauri A', type: ObjectType.STAR, pos: { x: 268500, y: 3000 }, color: '#FFF9C4', mass: 1.1, radius: 0.005, isStatic: true },
-  { id: 'alpha_b', name: 'Alpha Centauri B', type: ObjectType.STAR, pos: { x: 268500, y: -3000 }, color: '#FFD180', mass: 0.9, radius: 0.004, isStatic: true },
-  { id: 'barnard', name: 'Barnard', type: ObjectType.STAR, pos: { x: -600000, y: 100000 }, color: '#FF7043', mass: 0.14, radius: 0.002, isStatic: true },
-  { id: 'sirius', name: 'Sirius', type: ObjectType.STAR, pos: { x: 1600000, y: -300000 }, color: '#81D4FA', mass: 2.0, radius: 0.008, isStatic: true },
-
-  // --- EXOPLANET SYSTEMS (EXTREME DISTANCE) ---
-
-  // TOI-700
-  { id: 'toi700', name: 'TOI-700', type: ObjectType.STAR, pos: { x: 1100000, y: 300000 }, color: '#FF5722', mass: 0.4, radius: 0.002, isStatic: true },
-  { id: 'toi700b', name: 'TOI-700 b', type: ObjectType.EXOPLANET, parentId: 'toi700', pos: { x: 1100000.039, y: 300000 }, color: COLORS.EXO_RED, mass: 1e-6, radius: 0.00003 },
-  { id: 'toi700c', name: 'TOI-700 c', type: ObjectType.EXOPLANET, parentId: 'toi700', pos: { x: 1100000.063, y: 300000 }, color: COLORS.EXO_BLUE, mass: 7e-6, radius: 0.00006 },
-  { id: 'toi700d', name: 'TOI-700 d', type: ObjectType.EXOPLANET, parentId: 'toi700', pos: { x: 1100000.163, y: 300000 }, color: COLORS.EXO_GREEN, mass: 1.5e-6, radius: 0.000035 },
-  { id: 'toi700e', name: 'TOI-700 e', type: ObjectType.EXOPLANET, parentId: 'toi700', pos: { x: 1100000.101, y: 300000 }, color: COLORS.EXO_PURPLE, mass: 1e-6, radius: 0.000032 },
-
-  // LHS 1140
-  { id: 'lhs1140', name: 'LHS 1140', type: ObjectType.STAR, pos: { x: 1120000, y: 320000 }, color: '#EF5350', mass: 0.18, radius: 0.001, isStatic: true },
-  { id: 'lhs1140b', name: 'LHS 1140 b', type: ObjectType.EXOPLANET, parentId: 'lhs1140', pos: { x: 1120000.093, y: 320000 }, color: COLORS.EXO_BLUE, mass: 6e-6, radius: 0.000042 },
-  { id: 'lhs1140c', name: 'LHS 1140 c', type: ObjectType.EXOPLANET, parentId: 'lhs1140', pos: { x: 1120000.026, y: 320000 }, color: COLORS.EXO_HOT, mass: 2e-6, radius: 0.00003 },
-
-  // K2-18
-  { id: 'k218', name: 'K2-18', type: ObjectType.STAR, pos: { x: 1140000, y: 340000 }, color: '#FF8A65', mass: 0.5, radius: 0.002, isStatic: true },
-  { id: 'k218b', name: 'K2-18 b', type: ObjectType.EXOPLANET, parentId: 'k218', pos: { x: 1140000.159, y: 340000 }, color: '#4FC3F7', mass: 8e-6, radius: 0.00006 },
-  { id: 'k218c', name: 'K2-18 c', type: ObjectType.EXOPLANET, parentId: 'k218', pos: { x: 1140000.045, y: 340000 }, color: '#FFB74D', mass: 5e-6, radius: 0.00005 },
-
-  // Kepler-452
-  { id: 'kepler452', name: 'Kepler-452', type: ObjectType.STAR, pos: { x: 1160000, y: 360000 }, color: '#FFF176', mass: 1.04, radius: 0.005, isStatic: true },
-  { id: 'kepler452b', name: 'Kepler-452 b', type: ObjectType.EXOPLANET, parentId: 'kepler452', pos: { x: 1160001.046, y: 360000 }, color: '#81C784', mass: 5e-6, radius: 0.000045 },
-
-  // HD 209458 (Osiris)
-  { id: 'hd209458', name: 'HD 209458', type: ObjectType.STAR, pos: { x: 1180000, y: 380000 }, color: '#FFF59D', mass: 1.1, radius: 0.006, isStatic: true },
-  { id: 'hd209458b', name: 'HD 209458 b', type: ObjectType.EXOPLANET, parentId: 'hd209458', pos: { x: 1180000.047, y: 380000 }, color: '#FFD54F', mass: 0.0007, radius: 0.0006, hasTail: true },
-
-  // HD 189733 (Glass Rain)
-  { id: 'hd189733', name: 'HD 189733', type: ObjectType.STAR, pos: { x: 1200000, y: 400000 }, color: '#FFB74D', mass: 0.8, radius: 0.004, isStatic: true },
-  { id: 'hd189733b', name: 'HD 189733 b', type: ObjectType.EXOPLANET, parentId: 'hd189733', pos: { x: 1200000.031, y: 400000 }, color: '#0288D1', mass: 0.001, radius: 0.0007 },
-
-  // GJ 1214
-  { id: 'gj1214', name: 'GJ 1214', type: ObjectType.STAR, pos: { x: 1220000, y: 420000 }, color: '#EF5350', mass: 0.15, radius: 0.001, isStatic: true },
-  { id: 'gj1214b', name: 'GJ 1214 b', type: ObjectType.EXOPLANET, parentId: 'gj1214', pos: { x: 1220000.014, y: 420000 }, color: '#90A4AE', mass: 6e-6, radius: 0.00005 },
-
-  // Wolf 1061
-  { id: 'wolf1061', name: 'Wolf 1061', type: ObjectType.STAR, pos: { x: 1240000, y: 440000 }, color: '#FF7043', mass: 0.25, radius: 0.001, isStatic: true },
-  { id: 'wolf1061b', name: 'Wolf 1061 b', type: ObjectType.EXOPLANET, parentId: 'wolf1061', pos: { x: 1240000.035, y: 440000 }, color: COLORS.EXO_RED, mass: 1e-6, radius: 0.00003 },
-  { id: 'wolf1061c', name: 'Wolf 1061 c', type: ObjectType.EXOPLANET, parentId: 'wolf1061', pos: { x: 1240000.084, y: 440000 }, color: COLORS.EXO_BLUE, mass: 4e-6, radius: 0.000045 },
-  { id: 'wolf1061d', name: 'Wolf 1061 d', type: ObjectType.EXOPLANET, parentId: 'wolf1061', pos: { x: 1240000.203, y: 440000 }, color: COLORS.EXO_PURPLE, mass: 7e-6, radius: 0.00006 },
-
-  // Kepler-22
-  { id: 'kepler22', name: 'Kepler-22', type: ObjectType.STAR, pos: { x: 1260000, y: 460000 }, color: '#FFEE58', mass: 0.97, radius: 0.005, isStatic: true },
-  { id: 'kepler22b', name: 'Kepler-22 b', type: ObjectType.EXOPLANET, parentId: 'kepler22', pos: { x: 1260000.849, y: 460000 }, color: '#4CAF50', mass: 3e-5, radius: 0.00008 },
-
-  // New Proxima System (Extended)
-  { id: 'proxima_sys', name: 'Proxima Centauri II', type: ObjectType.STAR, pos: { x: 1280000, y: 480000 }, color: '#FF5722', mass: 0.12, radius: 0.001, isStatic: true },
-  { id: 'proxima_b', name: 'Proxima b', type: ObjectType.EXOPLANET, parentId: 'proxima_sys', pos: { x: 1280000.0485, y: 480000 }, color: '#8D6E63', mass: 1.3e-6, radius: 0.000035 },
-  { id: 'proxima_c', name: 'Proxima c', type: ObjectType.EXOPLANET, parentId: 'proxima_sys', pos: { x: 1280001.489, y: 480000 }, color: '#B0BEC5', mass: 7e-6, radius: 0.00006 },
-  { id: 'proxima_d', name: 'Proxima d', type: ObjectType.EXOPLANET, parentId: 'proxima_sys', pos: { x: 1280000.029, y: 480000 }, color: '#FFCC80', mass: 3e-7, radius: 0.00002 },
-
-  // ADDITIONAL FAMOUS EXOPLANETS
-  { id: 'hatp7', name: 'HAT-P-7', type: ObjectType.STAR, pos: { x: 1300000, y: 500000 }, color: '#FFF9C4', mass: 1.4, radius: 0.006, isStatic: true },
-  { id: 'hatp7b', name: 'HAT-P-7 b', type: ObjectType.EXOPLANET, parentId: 'hatp7', pos: { x: 1300000.038, y: 500000 }, color: '#7E57C2', mass: 0.001, radius: 0.0008 },
   
-  { id: 'wasp18', name: 'WASP-18', type: ObjectType.STAR, pos: { x: 1320000, y: 520000 }, color: '#FFF59D', mass: 1.2, radius: 0.005, isStatic: true },
-  { id: 'wasp18b', name: 'WASP-18 b', type: ObjectType.EXOPLANET, parentId: 'wasp18', pos: { x: 1320000.020, y: 520000 }, color: '#F06292', mass: 0.01, radius: 0.0009 },
+  // --- TECNOLOGÍA HUMANA (OBJETOS EN EL ESPACIO) ---
+  { id: 'iss', name: 'EEI (ISS)', type: ObjectType.SATELLITE, parentId: 'earth', pos: { x: 1.0003, y: 0 }, color: COLORS.TECH, mass: 1e-12, radius: 0.000002 },
+  { id: 'hubble', name: 'Hubble', type: ObjectType.SATELLITE, parentId: 'earth', pos: { x: 1.0005, y: 0.0002 }, color: '#FFFFFF', mass: 1e-13, radius: 0.000001 },
+  { id: 'jwst', name: 'James Webb (JWST)', type: ObjectType.SATELLITE, parentId: 'sun', pos: { x: 1.011, y: 0 }, color: '#FFD54F', mass: 1e-13, radius: 0.0000015 },
+  { id: 'parker', name: 'Parker Solar Probe', type: ObjectType.PROBE, parentId: 'sun', pos: { x: 0.04, y: 0.02 }, vel: { x: 0, y: 0.15 }, color: '#B0BEC5', mass: 1e-14, radius: 0.000001 },
+  { id: 'voyager1', name: 'Voyager 1', type: ObjectType.PROBE, parentId: 'sun', pos: { x: 163.0, y: 40.0 }, vel: { x: 0.0035, y: 0.0008 }, color: COLORS.TECH, mass: 1e-15, radius: 0.000001 },
+  { id: 'voyager2', name: 'Voyager 2', type: ObjectType.PROBE, parentId: 'sun', pos: { x: -140.0, y: -90.0 }, vel: { x: -0.0031, y: -0.0012 }, color: COLORS.TECH, mass: 1e-15, radius: 0.000001 },
+  { id: 'newhorizons', name: 'New Horizons', type: ObjectType.PROBE, parentId: 'sun', pos: { x: 58.0, y: 5.0 }, vel: { x: 0.0029, y: 0.0002 }, color: COLORS.TECH, mass: 1e-15, radius: 0.000001 },
+  { id: 'pioneer10', name: 'Pioneer 10', type: ObjectType.PROBE, parentId: 'sun', pos: { x: -130.0, y: 20.0 }, vel: { x: -0.0025, y: 0.0004 }, color: COLORS.TECH, mass: 1e-15, radius: 0.000001 },
+  { id: 'pioneer11', name: 'Pioneer 11', type: ObjectType.PROBE, parentId: 'sun', pos: { x: 110.0, y: -60.0 }, vel: { x: 0.0024, y: -0.0003 }, color: COLORS.TECH, mass: 1e-15, radius: 0.000001 },
+  { id: 'juno', name: 'Juno', type: ObjectType.SATELLITE, parentId: 'jupiter', pos: { x: 5.203, y: 0 }, color: COLORS.TECH, mass: 1e-15, radius: 0.000001 },
+  { id: 'mro', name: 'MRO (Marte)', type: ObjectType.SATELLITE, parentId: 'mars', pos: { x: 1.5202, y: 0 }, color: COLORS.TECH, mass: 1e-16, radius: 0.0000008 },
+  { id: 'tess', name: 'TESS', type: ObjectType.SATELLITE, parentId: 'earth', pos: { x: 1.002, y: 0.001 }, color: COLORS.TECH, mass: 1e-16, radius: 0.0000008 },
+  
+  // Flota Starlink (añadida vía spread abajo)
+  ...STARLINK_FLEET,
 
-  { id: 'psrb1257', name: 'PSR B1257+12', type: ObjectType.STAR, pos: { x: 1520000, y: 720000 }, color: '#E1F5FE', mass: 1.4, radius: 0.0001, isStatic: true },
-  { id: 'psrb1257c', name: 'Poltergeist', type: ObjectType.EXOPLANET, parentId: 'psrb1257', pos: { x: 1520000.360, y: 720000 }, color: '#B39DDB', mass: 1e-5, radius: 0.00005 },
-  { id: 'psrb1257d', name: 'Phobetor', type: ObjectType.EXOPLANET, parentId: 'psrb1257', pos: { x: 1520000.460, y: 720000 }, color: '#9575CD', mass: 1e-5, radius: 0.00005 },
+  // --- ALPHA CENTAURI & PROXIMA ---
+  { id: 'alpha_a', name: 'Alpha Centauri A', type: ObjectType.STAR, pos: { x: 268500, y: 3000 }, color: '#FFF9C4', mass: 1.1, radius: 0.005, isStatic: true },
+  { id: 'proxima', name: 'Proxima Centauri', type: ObjectType.STAR, pos: { x: 268400, y: -5000 }, color: '#FF5252', mass: 0.12, radius: 0.001, isStatic: true },
+  { id: 'proxima_b', name: 'Proxima b', type: ObjectType.EXOPLANET, parentId: 'proxima', pos: { x: 268400.048, y: -5000 }, color: COLORS.EXO_BLUE, mass: 3.8e-6, radius: 0.000035, lifeProgress: 0.1 },
 
-  // RE-ADD PREVIOUSLY EXISTING FOR COMPLETENESS (ENSURING NO LOSS)
+  // --- TRAPPIST-1 ---
   { id: 'trappist1', name: 'TRAPPIST-1', type: ObjectType.STAR, pos: { x: 900000, y: 100000 }, color: '#FF3D00', mass: 0.08, radius: 0.001, isStatic: true },
   { id: 'trappist1b', name: 'TRAPPIST-1b', type: ObjectType.EXOPLANET, parentId: 'trappist1', pos: { x: 900000.011, y: 100000 }, color: COLORS.EXO_RED, mass: 3e-6, radius: 0.00004 },
-  { id: 'kepler90', name: 'Kepler-90', type: ObjectType.STAR, pos: { x: 940000, y: 140000 }, color: '#FFEB3B', mass: 1.2, radius: 0.005, isStatic: true },
-  { id: 'kepler90h', name: 'Kepler-90h', type: ObjectType.EXOPLANET, parentId: 'kepler90', pos: { x: 940001.010, y: 140000 }, color: '#8BC34A', mass: 0.001, radius: 0.0004 },
-  
-  { id: 'wasp12', name: 'WASP-12', type: ObjectType.STAR, pos: { x: 15000000, y: 5000000 }, color: '#FFF59D', mass: 1.35, radius: 0.007 },
-  { id: 'wasp12b', name: 'WASP-12b', type: ObjectType.EXOPLANET, parentId: 'wasp12', pos: { x: 15000000.023, y: 5000000 }, color: COLORS.WASP12B, mass: 0.0014, radius: 0.0008, isDeformed: true, hasTail: true },
-  
-  { id: 'j1407', name: 'J1407', type: ObjectType.STAR, pos: { x: -30000000, y: -20000000 }, color: '#FFCC80', mass: 0.9, radius: 0.004 },
-  { id: 'j1407b', name: 'J1407b', type: ObjectType.EXOPLANET, parentId: 'j1407', pos: { x: -30000005.0, y: -20000000 }, color: COLORS.J1407B, mass: 0.02, radius: 0.001, hasRings: true, ringRadius: 0.8 },
+  { id: 'trappist1c', name: 'TRAPPIST-1c', type: ObjectType.EXOPLANET, parentId: 'trappist1', pos: { x: 900000.015, y: 100000 }, color: COLORS.EXO_HOT, mass: 4e-6, radius: 0.000042 },
+  { id: 'trappist1d', name: 'TRAPPIST-1d', type: ObjectType.EXOPLANET, parentId: 'trappist1', pos: { x: 900000.022, y: 100000 }, color: COLORS.EXO_PURPLE, mass: 1.2e-6, radius: 0.00003 },
+  { id: 'trappist1e', name: 'TRAPPIST-1e', type: ObjectType.EXOPLANET, parentId: 'trappist1', pos: { x: 900000.029, y: 100000 }, color: COLORS.EXO_BLUE, mass: 2.3e-6, radius: 0.00003, lifeProgress: 0.4 },
+  { id: 'trappist1f', name: 'TRAPPIST-1f', type: ObjectType.EXOPLANET, parentId: 'trappist1', pos: { x: 900000.038, y: 100000 }, color: COLORS.EXO_GREEN, mass: 3.1e-6, radius: 0.000038, lifeProgress: 0.2 },
+  { id: 'trappist1g', name: 'TRAPPIST-1g', type: ObjectType.EXOPLANET, parentId: 'trappist1', pos: { x: 900000.047, y: 100000 }, color: '#90A4AE', mass: 4e-6, radius: 0.00004 },
+  { id: 'trappist1h', name: 'TRAPPIST-1h', type: ObjectType.EXOPLANET, parentId: 'trappist1', pos: { x: 900000.062, y: 100000 }, color: '#B0BEC5', mass: 1e-6, radius: 0.000028 },
 
-  { id: 'cancri55', name: '55 Cancri', type: ObjectType.STAR, pos: { x: 45000000, y: -65000000 }, color: '#FFB74D', mass: 0.9, radius: 0.004 },
-  { id: 'cancri55e', name: '55 Cancri e', type: ObjectType.EXOPLANET, parentId: 'cancri55', pos: { x: 45000000.0156, y: -65000000 }, color: COLORS.CANCR55E, mass: 2.5e-5, radius: 0.00008, isDiamond: true },
+  // --- SISTEMAS ESPECÍFICOS ---
+  { id: 'wasp12', name: 'WASP-12', type: ObjectType.STAR, pos: { x: 15000000, y: 5000000 }, color: '#FFF59D', mass: 1.35, radius: 0.007, isStatic: true },
+  { id: 'wasp12b', name: 'WASP-12b', type: ObjectType.EXOPLANET, parentId: 'wasp12', pos: { x: 15000000.023, y: 5000000 }, color: COLORS.WASP12B, mass: 0.0014, radius: 0.0008, isDeformed: true, hasTail: true },
+  { id: 'j1407', name: 'J1407', type: ObjectType.STAR, pos: { x: -30000000, y: 10000000 }, color: '#FFB74D', mass: 0.9, radius: 0.004, isStatic: true },
+  { id: 'j1407b', name: 'J1407b (Super Saturno)', type: ObjectType.EXOPLANET, parentId: 'j1407', pos: { x: -30000000.3, y: 10000000 }, color: COLORS.J1407B, mass: 0.02, radius: 0.001, hasRings: true, ringRadius: 0.008 },
+  { id: 'cancri55', name: '55 Cancri A', type: ObjectType.STAR, pos: { x: 50000000, y: -20000000 }, color: '#FFF176', mass: 0.95, radius: 0.004, isStatic: true },
+  { id: 'cancri55e', name: '55 Cancri e (Diamante)', type: ObjectType.EXOPLANET, parentId: 'cancri55', pos: { x: 50000000.015, y: -20000000 }, color: COLORS.CANCR55E, mass: 8.6e-6, radius: 0.00006, isDiamond: true },
+  { id: 'kepler186', name: 'Kepler-186', type: ObjectType.STAR, pos: { x: 2000000, y: 2000000 }, color: '#FFAB91', mass: 0.5, radius: 0.002, isStatic: true },
+  { id: 'kepler186f', name: 'Kepler-186f', type: ObjectType.EXOPLANET, parentId: 'kepler186', pos: { x: 2000000.4, y: 2000000 }, color: COLORS.EXO_GREEN, mass: 2e-6, radius: 0.00004, lifeProgress: 0.1 },
+  { id: 'gliese581', name: 'Gliese 581', type: ObjectType.STAR, pos: { x: -500000, y: 800000 }, color: '#EF9A9A', mass: 0.3, radius: 0.0015, isStatic: true },
+  { id: 'gliese581c', name: 'Gliese 581c', type: ObjectType.EXOPLANET, parentId: 'gliese581', pos: { x: -500000.07, y: 800000 }, color: COLORS.EXO_BLUE, mass: 5e-6, radius: 0.00005 },
+  { id: 'gliese581e', name: 'Gliese 581e', type: ObjectType.EXOPLANET, parentId: 'gliese581', pos: { x: -500000.03, y: 800000 }, color: COLORS.EXO_RED, mass: 1.9e-6, radius: 0.00003 },
+  { id: 'hd189733', name: 'HD 189733', type: ObjectType.STAR, pos: { x: 3000000, y: -4000000 }, color: '#FFE082', mass: 0.8, radius: 0.0035, isStatic: true },
+  { id: 'hd189733b', name: 'HD 189733b', type: ObjectType.EXOPLANET, parentId: 'hd189733', pos: { x: 3000000.03, y: -4000000 }, color: '#01579B', mass: 0.0011, radius: 0.0005, isDeformed: true },
+
+  // --- MÁS SISTEMAS PROCEDIMENTALES REALES ---
+  ...generateKeplerSystem('k10', 'Kepler-10', 4000000, 2000000, 4),
+  ...generateKeplerSystem('k20', 'Kepler-20', -6000000, -1000000, 6),
+  ...generateKeplerSystem('k33', 'Kepler-33', 8000000, 5000000, 5),
+  ...generateKeplerSystem('k62', 'Kepler-62', -10000000, 2000000, 5),
+  ...generateKeplerSystem('k80', 'Kepler-80', 12000000, -3000000, 6),
+  ...generateKeplerSystem('k90', 'Kepler-90', 15000000, 8000000, 8),
+  ...generateKeplerSystem('k186_ext', 'Kepler-186', 2000000, 2000000, 4),
+  ...generateKeplerSystem('k22', 'Kepler-22', -18000000, -12000000, 2),
+  ...generateKeplerSystem('k442', 'Kepler-442', 25000000, 0, 1),
+  ...generateKeplerSystem('k452', 'Kepler-452', 0, 30000000, 1),
+  ...generateKeplerSystem('k1649', 'Kepler-1649', -25000000, 15000000, 2),
+  ...generateKeplerSystem('lhs1140', 'LHS 1140', 10000000, 10000000, 2),
+  ...generateKeplerSystem('ross128', 'Ross 128', -400000, -400000, 1),
+  ...generateKeplerSystem('wolf1061', 'Wolf 1061', 600000, 900000, 3),
+  ...generateKeplerSystem('teegarden', 'Estrella de Teegarden', -2000000, 4000000, 2),
+  ...generateKeplerSystem('gj667c', 'Gliese 667C', 5000000, -8000000, 5),
+
+  // --- EXPANSIÓN MASIVA (200+ EXOPLANETAS ADICIONALES) ---
+  ...EXTRA_MASSIVE_SYSTEMS
 ];
